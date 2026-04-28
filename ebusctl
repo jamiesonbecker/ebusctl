@@ -301,7 +301,91 @@ cmd_list() {
         }
     '
 }
-cmd_call()     { echo "not implemented" >&2; exit 1; }
+# Input validation helpers — reject characters not valid in D-Bus names/paths
+_validate_dbus_name() {
+    local val="$1" label="$2"
+    if [[ "$val" =~ [^a-zA-Z0-9._:-] ]]; then
+        echo "ebusctl: invalid $label: $val" >&2
+        return 1
+    fi
+}
+
+_validate_dbus_path() {
+    local val="$1" label="$2"
+    if [[ "$val" =~ [^a-zA-Z0-9._/:-] ]]; then
+        echo "ebusctl: invalid $label: $val" >&2
+        return 1
+    fi
+}
+
+_validate_dbus_member() {
+    local val="$1" label="$2"
+    if [[ "$val" =~ [^a-zA-Z0-9_] ]]; then
+        echo "ebusctl: invalid $label: $val" >&2
+        return 1
+    fi
+}
+
+cmd_call() {
+    if [[ $# -lt 4 ]]; then
+        echo "ebusctl call: requires SERVICE OBJECT INTERFACE METHOD [SIGNATURE ARGS...]" >&2
+        exit 1
+    fi
+
+    local service="$1" object="$2" interface="$3" method="$4"
+    shift 4
+
+    _validate_dbus_name "$service" "service" || exit 1
+    _validate_dbus_path "$object" "object path" || exit 1
+    _validate_dbus_name "$interface" "interface" || exit 1
+    _validate_dbus_member "$method" "method" || exit 1
+
+    local -a dbus_args=("$BUS" "--print-reply"
+        "--dest=$service"
+        "$object"
+        "${interface}.${method}")
+
+    if [[ $# -gt 0 ]]; then
+        local sig="$1"; shift
+        local i=0
+        while [[ $i -lt ${#sig} ]]; do
+            local c="${sig:$i:1}"
+            local val="${1:-}"; shift 2>/dev/null || { echo "ebusctl: missing argument for type '$c'" >&2; exit 1; }
+            case "$c" in
+                s) dbus_args+=("string:$val") ;;
+                b) dbus_args+=("boolean:$val") ;;
+                n) dbus_args+=("int16:$val") ;;
+                q) dbus_args+=("uint16:$val") ;;
+                i) dbus_args+=("int32:$val") ;;
+                u) dbus_args+=("uint32:$val") ;;
+                x) dbus_args+=("int64:$val") ;;
+                t) dbus_args+=("uint64:$val") ;;
+                d) dbus_args+=("double:$val") ;;
+                o) dbus_args+=("objpath:$val") ;;
+                y) dbus_args+=("byte:$val") ;;
+                *) echo "ebusctl: unsupported type: '$c'" >&2; exit 1 ;;
+            esac
+            (( ++i ))
+        done
+    fi
+
+    local raw
+    raw=$(dbus-send "${dbus_args[@]}" 2>&1) || {
+        echo "ebusctl: call failed: $raw" >&2
+        exit 1
+    }
+
+    # If the response is just the header (void return), produce no output
+    local body
+    body=$(printf '%s\n' "$raw" | tail -n +2)
+    body="${body#"${body%%[![:space:]]*}"}"
+    if [[ -z "$body" ]]; then
+        return 0
+    fi
+
+    printf '%s\n' "$raw" | _parse_output
+}
+
 cmd_get_prop() { echo "not implemented" >&2; exit 1; }
 cmd_set_prop() { echo "not implemented" >&2; exit 1; }
 
