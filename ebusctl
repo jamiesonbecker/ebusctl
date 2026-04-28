@@ -25,47 +25,174 @@ EOF
 
 # Internal command for testing: read dbus-send output from stdin, emit busctl format
 _parse_output() {
-    parse_dbus_output "$(cat)"
-}
+    awk '
+    # Map a dbus type keyword to a busctl single-char code.
+    # Returns the code, or the original keyword if unknown.
+    function busctl_type(t) {
+        if (t == "string")       return "s"
+        if (t == "boolean")      return "b"
+        if (t == "int16")        return "n"
+        if (t == "uint16")       return "q"
+        if (t == "int32")        return "i"
+        if (t == "uint32")       return "u"
+        if (t == "int64")        return "x"
+        if (t == "uint64")       return "t"
+        if (t == "double")       return "d"
+        if (t == "objpath" || t == "object_path" || t == "object") return "o"
+        return t
+    }
 
-# parse_dbus_output RAW_OUTPUT
-# Transforms dbus-send --print-reply output into busctl text format
-parse_dbus_output() {
-    local raw="$1"
-    # Strip the "method return ..." header line
-    local body
-    body=$(printf '%s\n' "$raw" | tail -n +2)
+    # Emit the current array as "as COUNT item1 item2 ..."
+    function flush_array(    i, out) {
+        out = "as " arr_count
+        for (i = 1; i <= arr_count; i++) out = out " " arr_items[i]
+        print out
+        arr_count = 0
+        delete arr_items
+    }
 
-    # Unwrap outer "variant" wrapper if present (Properties.Get wraps in variant)
-    body=$(printf '%s\n' "$body" | sed 's/^[[:space:]]*variant[[:space:]]*//')
+    # Emit the current dict entry line: "KEY TYPE VALUE"
+    function flush_dict_entry(    out) {
+        if (dict_key == "") return
+        if (dict_val_is_array) {
+            out = dict_key " as " dict_arr_count
+            for (i = 1; i <= dict_arr_count; i++) out = out " " dict_arr_items[i]
+        } else {
+            out = dict_key " " dict_val_type " " dict_val
+        }
+        print out
+        dict_key = ""
+        dict_val = ""
+        dict_val_type = ""
+        dict_val_is_array = 0
+        dict_arr_count = 0
+        delete dict_arr_items
+    }
 
-    # Parse the type and value
-    _parse_line "$body"
-}
+    BEGIN {
+        header_seen   = 0   # have we skipped the first line?
+        in_array      = 0   # depth counter for plain array
+        in_dict       = 0   # depth counter for dict entry
+        is_dict_mode  = 0   # top-level structure is a dict array
+        arr_count     = 0
+        dict_key      = ""
+        dict_val      = ""
+        dict_val_type = ""
+        dict_val_is_array = 0
+        dict_arr_count = 0
+        skip_variant  = 1   # strip up to one leading "variant" per logical line
+    }
 
-# _parse_line LINE
-# Parse a single dbus-send typed value line into busctl format
-_parse_line() {
-    local line="$1"
-    # Trim leading whitespace
-    line="${line#"${line%%[![:space:]]*}"}"
+    {
+        # Skip the "method return ..." header
+        if (!header_seen) { header_seen = 1; next }
 
-    local dtype="${line%% *}"
-    local value="${line#* }"
+        line = $0
+        # Strip leading whitespace
+        sub(/^[[:space:]]+/, "", line)
+        # Skip blank lines
+        if (line == "") next
 
-    case "$dtype" in
-        string)       printf 's %s\n' "$value" ;;
-        boolean)      printf 'b %s\n' "$value" ;;
-        int16)        printf 'n %s\n' "$value" ;;
-        uint16)       printf 'q %s\n' "$value" ;;
-        int32)        printf 'i %s\n' "$value" ;;
-        uint32)       printf 'u %s\n' "$value" ;;
-        int64)        printf 'x %s\n' "$value" ;;
-        uint64)       printf 't %s\n' "$value" ;;
-        double)       printf 'd %s\n' "$value" ;;
-        objpath|object_path) printf 'o %s\n' "$value" ;;
-        *)            printf '%s %s\n' "$dtype" "$value" ;;
-    esac
+        # ---- Strip "variant" keyword (possibly followed by spaces) ----
+        if (line ~ /^variant[[:space:]]/) {
+            sub(/^variant[[:space:]]+/, "", line)
+        }
+
+        # ---- Handle "object path VALUE" (two-word type) ----
+        if (line ~ /^object[[:space:]]+path[[:space:]]/) {
+            sub(/^object[[:space:]]+path[[:space:]]+/, "", line)
+            val = line
+            if (in_dict && dict_key != "" && dict_val == "") {
+                dict_val_type = "o"
+                dict_val = val
+            } else {
+                print "o " val
+            }
+            next
+        }
+
+        # ---- Structural tokens ----
+
+        # "array [" — open an array
+        if (line == "array [" || line ~ /^array \[/) {
+            if (in_dict && dict_key != "") {
+                # nested array inside a dict entry value
+                dict_val_is_array = 1
+                in_dict++
+            } else if (in_dict == 0 && in_array == 0) {
+                # check if this is a dict array (next meaningful line will tell us)
+                in_array = 1
+            } else {
+                in_array++
+            }
+            next
+        }
+
+        # "]" — close an array
+        if (line == "]") {
+            if (in_dict > 1) {
+                # closing the nested array inside a dict entry
+                in_dict--
+            } else if (in_array > 0) {
+                in_array--
+                if (in_array == 0 && !is_dict_mode) {
+                    flush_array()
+                }
+            }
+            next
+        }
+
+        # "dict entry(" — open a dict entry
+        if (line ~ /^dict entry\(/) {
+            is_dict_mode = 1
+            in_dict = 1
+            next
+        }
+
+        # ")" — close a dict entry
+        if (line == ")") {
+            if (in_dict == 1) {
+                flush_dict_entry()
+                in_dict = 0
+            }
+            next
+        }
+
+        # ---- Data lines: "TYPE VALUE" ----
+        # Split on first space
+        n = index(line, " ")
+        if (n == 0) {
+            # no space — bare token
+            dtype = line
+            val   = ""
+        } else {
+            dtype = substr(line, 1, n - 1)
+            val   = substr(line, n + 1)
+        }
+        code = busctl_type(dtype)
+
+        # Where does the value go?
+        if (in_dict == 1 && dict_key == "") {
+            # first string in a dict entry is the key
+            dict_key = val
+        } else if (in_dict >= 1 && dict_val_is_array) {
+            # collecting items for a nested array value
+            dict_arr_count++
+            dict_arr_items[dict_arr_count] = val
+        } else if (in_dict == 1 && dict_val == "") {
+            # scalar value for this dict entry
+            dict_val_type = code
+            dict_val = val
+        } else if (in_array == 1 && !is_dict_mode) {
+            # collecting plain array items
+            arr_count++
+            arr_items[arr_count] = val
+        } else {
+            # top-level scalar
+            print code " " val
+        }
+    }
+    '
 }
 
 main() {

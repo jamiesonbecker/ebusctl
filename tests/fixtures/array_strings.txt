@@ -1,0 +1,5 @@
+method return time=1714300000.000000 sender=:1.234 -> destination=:1.1 serial=103 reply_serial=8
+   variant       array [
+      string "Artist One"
+      string "Artist Two"
+   ]

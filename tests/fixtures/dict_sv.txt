@@ -1,0 +1,17 @@
+method return time=1714300000.000000 sender=:1.234 -> destination=:1.1 serial=104 reply_serial=9
+   variant       array [
+      dict entry(
+         string "xesam:title"
+         variant             string "My Song Title"
+      )
+      dict entry(
+         string "xesam:artist"
+         variant             array [
+            string "Some Artist"
+         ]
+      )
+      dict entry(
+         string "mpris:length"
+         variant             int64 240000000
+      )
+   ]

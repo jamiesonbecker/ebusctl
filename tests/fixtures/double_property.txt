@@ -1,0 +1,2 @@
+method return time=1714300000.000000 sender=:1.234 -> destination=:1.1 serial=105 reply_serial=10
+   variant       double 0.750000
