@@ -9,9 +9,9 @@ ERRORS=()
 assert_equal() {
     local label="$1" expected="$2" actual="$3"
     if [[ "$expected" == "$actual" ]]; then
-        ((PASS++))
+        (( ++PASS ))
     else
-        ((FAIL++))
+        (( ++FAIL ))
         ERRORS+=("FAIL: $label"$'\n'"  expected: $(printf '%q' "$expected")"$'\n'"  actual:   $(printf '%q' "$actual")")
     fi
 }
@@ -19,9 +19,9 @@ assert_equal() {
 assert_exit_code() {
     local label="$1" expected="$2" actual="$3"
     if [[ "$expected" -eq "$actual" ]]; then
-        ((PASS++))
+        (( ++PASS ))
     else
-        ((FAIL++))
+        (( ++FAIL ))
         ERRORS+=("FAIL: $label"$'\n'"  expected exit code: $expected"$'\n'"  actual exit code:   $actual")
     fi
 }
@@ -29,9 +29,9 @@ assert_exit_code() {
 assert_contains() {
     local label="$1" needle="$2" haystack="$3"
     if [[ "$haystack" == *"$needle"* ]]; then
-        ((PASS++))
+        (( ++PASS ))
     else
-        ((FAIL++))
+        (( ++FAIL ))
         ERRORS+=("FAIL: $label"$'\n'"  expected to contain: $(printf '%q' "$needle")"$'\n'"  in: $(printf '%q' "$haystack")")
     fi
 }

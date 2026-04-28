@@ -23,6 +23,51 @@ Options:
 EOF
 }
 
+# Internal command for testing: read dbus-send output from stdin, emit busctl format
+_parse_output() {
+    parse_dbus_output "$(cat)"
+}
+
+# parse_dbus_output RAW_OUTPUT
+# Transforms dbus-send --print-reply output into busctl text format
+parse_dbus_output() {
+    local raw="$1"
+    # Strip the "method return ..." header line
+    local body
+    body=$(printf '%s\n' "$raw" | tail -n +2)
+
+    # Unwrap outer "variant" wrapper if present (Properties.Get wraps in variant)
+    body=$(printf '%s\n' "$body" | sed 's/^[[:space:]]*variant[[:space:]]*//')
+
+    # Parse the type and value
+    _parse_line "$body"
+}
+
+# _parse_line LINE
+# Parse a single dbus-send typed value line into busctl format
+_parse_line() {
+    local line="$1"
+    # Trim leading whitespace
+    line="${line#"${line%%[![:space:]]*}"}"
+
+    local dtype="${line%% *}"
+    local value="${line#* }"
+
+    case "$dtype" in
+        string)       printf 's %s\n' "$value" ;;
+        boolean)      printf 'b %s\n' "$value" ;;
+        int16)        printf 'n %s\n' "$value" ;;
+        uint16)       printf 'q %s\n' "$value" ;;
+        int32)        printf 'i %s\n' "$value" ;;
+        uint32)       printf 'u %s\n' "$value" ;;
+        int64)        printf 'x %s\n' "$value" ;;
+        uint64)       printf 't %s\n' "$value" ;;
+        double)       printf 'd %s\n' "$value" ;;
+        objpath|object_path) printf 'o %s\n' "$value" ;;
+        *)            printf '%s %s\n' "$dtype" "$value" ;;
+    esac
+}
+
 main() {
     if [[ $# -eq 0 ]]; then
         usage
@@ -34,17 +79,18 @@ main() {
             --system)  BUS="--system"; shift ;;
             --version) echo "ebusctl $VERSION"; exit 0 ;;
             -h|--help) usage; exit 0 ;;
-            list|call|get-property|set-property) break ;;
+            list|call|get-property|set-property|_parse_output) break ;;
             *) echo "ebusctl: unknown option or command: $1" >&2; exit 1 ;;
         esac
     done
 
     local cmd="$1"; shift
     case "$cmd" in
-        list)         cmd_list "$@" ;;
-        call)         cmd_call "$@" ;;
-        get-property) cmd_get_prop "$@" ;;
-        set-property) cmd_set_prop "$@" ;;
+        list)           cmd_list "$@" ;;
+        call)           cmd_call "$@" ;;
+        get-property)   cmd_get_prop "$@" ;;
+        set-property)   cmd_set_prop "$@" ;;
+        _parse_output)  _parse_output ;;
     esac
 }
 
