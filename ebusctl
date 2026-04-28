@@ -386,7 +386,60 @@ cmd_call() {
     printf '%s\n' "$raw" | _parse_output
 }
 
-cmd_get_prop() { echo "not implemented" >&2; exit 1; }
-cmd_set_prop() { echo "not implemented" >&2; exit 1; }
+cmd_get_prop() {
+    if [[ $# -ne 4 ]]; then
+        echo "ebusctl get-property: requires SERVICE OBJECT INTERFACE PROPERTY" >&2
+        exit 1
+    fi
+    local service="$1" object="$2" interface="$3" property="$4"
+    cmd_call "$service" "$object" org.freedesktop.DBus.Properties Get \
+        ss "$interface" "$property"
+}
+
+cmd_set_prop() {
+    if [[ $# -lt 5 ]]; then
+        echo "ebusctl set-property: requires SERVICE OBJECT INTERFACE PROPERTY SIGNATURE VALUE..." >&2
+        exit 1
+    fi
+    local service="$1" object="$2" interface="$3" property="$4" sig="$5"
+    shift 5
+
+    _validate_dbus_name "$service" "service" || exit 1
+    _validate_dbus_path "$object" "object path" || exit 1
+    _validate_dbus_name "$interface" "interface" || exit 1
+    _validate_dbus_member "$property" "property" || exit 1
+
+    # Build the dbus-send arguments directly for Properties.Set
+    # Properties.Set takes: string:INTERFACE string:PROPERTY variant:TYPE:VALUE
+    local -a dbus_args=("$BUS" "--print-reply"
+        "--dest=$service"
+        "$object"
+        "org.freedesktop.DBus.Properties.Set"
+        "string:$interface"
+        "string:$property")
+
+    # Encode the variant value
+    local i=0
+    while [[ $i -lt ${#sig} ]]; do
+        local c="${sig:$i:1}"
+        local val="${1:-}"; shift 2>/dev/null || { echo "ebusctl: missing argument for type '$c'" >&2; exit 1; }
+        case "$c" in
+            s) dbus_args+=("variant:string:$val") ;;
+            b) dbus_args+=("variant:boolean:$val") ;;
+            i) dbus_args+=("variant:int32:$val") ;;
+            u) dbus_args+=("variant:uint32:$val") ;;
+            x) dbus_args+=("variant:int64:$val") ;;
+            t) dbus_args+=("variant:uint64:$val") ;;
+            d) dbus_args+=("variant:double:$val") ;;
+            *) echo "ebusctl: unsupported type for set-property: '$c'" >&2; exit 1 ;;
+        esac
+        (( ++i ))
+    done
+
+    dbus-send "${dbus_args[@]}" >/dev/null 2>&1 || {
+        echo "ebusctl: set-property failed" >&2
+        exit 1
+    }
+}
 
 main "$@"
