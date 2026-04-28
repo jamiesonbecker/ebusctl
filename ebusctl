@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# ebusctl — busctl-compatible CLI wrapping dbus-send
+# For non-systemd systems (Devuan, Artix, Void, Chimera, etc.)
+set -euo pipefail
+
+VERSION="0.1.0"
+BUS="--session"
+
+usage() {
+    cat <<'EOF'
+Usage: ebusctl [OPTIONS] COMMAND [ARGS...]
+
+Commands:
+  list                                              List bus names
+  call    SERVICE OBJECT INTERFACE METHOD [SIG ARGS] Call a method
+  get-property SERVICE OBJECT INTERFACE PROPERTY    Get a property
+  set-property SERVICE OBJECT INTERFACE PROPERTY SIG VALUE  Set a property
+
+Options:
+  --system        Use the system bus instead of session bus
+  --version       Show version
+  -h, --help      Show this help
+EOF
+}
+
+main() {
+    if [[ $# -eq 0 ]]; then
+        usage
+        exit 1
+    fi
+
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --system)  BUS="--system"; shift ;;
+            --version) echo "ebusctl $VERSION"; exit 0 ;;
+            -h|--help) usage; exit 0 ;;
+            list|call|get-property|set-property) break ;;
+            *) echo "ebusctl: unknown option or command: $1" >&2; exit 1 ;;
+        esac
+    done
+
+    local cmd="$1"; shift
+    case "$cmd" in
+        list)         cmd_list "$@" ;;
+        call)         cmd_call "$@" ;;
+        get-property) cmd_get_prop "$@" ;;
+        set-property) cmd_set_prop "$@" ;;
+    esac
+}
+
+# Placeholder functions — implemented in subsequent tasks
+cmd_list()     { echo "not implemented" >&2; exit 1; }
+cmd_call()     { echo "not implemented" >&2; exit 1; }
+cmd_get_prop() { echo "not implemented" >&2; exit 1; }
+cmd_set_prop() { echo "not implemented" >&2; exit 1; }
+
+main "$@"
