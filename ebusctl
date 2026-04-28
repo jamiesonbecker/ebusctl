@@ -195,6 +195,48 @@ _parse_output() {
     '
 }
 
+# encode_args SIGNATURE [VALUES...]
+# Translates busctl-style type signature + values to dbus-send type:value arguments.
+# Signature is a string of type characters: "ss" means two strings, "si" means string+int, etc.
+encode_args() {
+    local sig="$1"; shift
+    [[ -z "$sig" ]] && return 0
+
+    local i=0
+    local result=""
+    while [[ $i -lt ${#sig} ]]; do
+        local c="${sig:$i:1}"
+        local val="$1"; shift 2>/dev/null || { echo "ebusctl: missing argument for type '$c'" >&2; return 1; }
+        local encoded
+        case "$c" in
+            s) encoded="string:\"$val\"" ;;
+            b) encoded="boolean:$val" ;;
+            n) encoded="int16:$val" ;;
+            q) encoded="uint16:$val" ;;
+            i) encoded="int32:$val" ;;
+            u) encoded="uint32:$val" ;;
+            x) encoded="int64:$val" ;;
+            t) encoded="uint64:$val" ;;
+            d) encoded="double:$val" ;;
+            o) encoded="objpath:$val" ;;
+            y) encoded="byte:$val" ;;
+            *) echo "ebusctl: unsupported type in signature: '$c'" >&2; return 1 ;;
+        esac
+        if [[ -n "$result" ]]; then
+            result="$result $encoded"
+        else
+            result="$encoded"
+        fi
+        (( ++i ))
+    done
+    printf '%s\n' "$result"
+}
+
+# Internal test command
+_encode_args() {
+    encode_args "$@"
+}
+
 main() {
     if [[ $# -eq 0 ]]; then
         usage
@@ -206,7 +248,7 @@ main() {
             --system)  BUS="--system"; shift ;;
             --version) echo "ebusctl $VERSION"; exit 0 ;;
             -h|--help) usage; exit 0 ;;
-            list|call|get-property|set-property|_parse_output) break ;;
+            list|call|get-property|set-property|_parse_output|_encode_args) break ;;
             *) echo "ebusctl: unknown option or command: $1" >&2; exit 1 ;;
         esac
     done
@@ -218,6 +260,7 @@ main() {
         get-property)   cmd_get_prop "$@" ;;
         set-property)   cmd_set_prop "$@" ;;
         _parse_output)  _parse_output ;;
+        _encode_args)   _encode_args "$@" ;;
     esac
 }
 
