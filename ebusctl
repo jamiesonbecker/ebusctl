@@ -264,8 +264,43 @@ main() {
     esac
 }
 
-# Placeholder functions — implemented in subsequent tasks
-cmd_list()     { echo "not implemented" >&2; exit 1; }
+cmd_list() {
+    local filter="all"
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --acquired) filter="acquired"; shift ;;
+            --unique)   filter="unique"; shift ;;
+            *)          echo "ebusctl list: unknown option: $1" >&2; exit 1 ;;
+        esac
+    done
+
+    local raw
+    raw=$(dbus-send "$BUS" --print-reply \
+        --dest=org.freedesktop.DBus \
+        /org/freedesktop/DBus \
+        org.freedesktop.DBus.ListNames 2>&1) || {
+        echo "ebusctl: failed to connect to bus" >&2
+        exit 1
+    }
+
+    # Extract names: each "string" line inside the array is a bus name
+    printf '%s\n' "$raw" | awk -v filter="$filter" '
+        /string "/ {
+            s = $0
+            # Find the first quote, then extract to the next quote
+            i = index(s, "\"")
+            if (i == 0) next
+            s = substr(s, i + 1)
+            j = index(s, "\"")
+            if (j == 0) next
+            name = substr(s, 1, j - 1)
+            is_unique = (substr(name, 1, 1) == ":")
+            if (filter == "acquired" && is_unique) next
+            if (filter == "unique" && !is_unique) next
+            print name
+        }
+    '
+}
 cmd_call()     { echo "not implemented" >&2; exit 1; }
 cmd_get_prop() { echo "not implemented" >&2; exit 1; }
 cmd_set_prop() { echo "not implemented" >&2; exit 1; }
