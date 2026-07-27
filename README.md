@@ -8,6 +8,8 @@ Follows the `elogind`/`eudev` naming convention — the `e` prefix
 signals "extracted from the systemd monolith, same interface,
 standalone packaging."
 
+Useful with [`polybar-player`](https://github.com/jamiesonbecker/polybar-player)
+
 ## Dependencies
 
 - `bash` (>= 4.0)
